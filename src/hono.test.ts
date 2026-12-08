@@ -2236,6 +2236,22 @@ describe('Multiple handler', () => {
       })
     })
 
+    describe('greedy parameter middleware and a longer greedy route', () => {
+      // https://github.com/honojs/hono/issues/5701
+      it('Should reach the longer route instead of falling through to notFound', async () => {
+        const app = new Hono()
+        app.use('/:r{.+}', async (_c, next) => {
+          await next()
+        })
+        app.get('/:p{.+}/x', (c) => c.text('OK:' + c.req.param('p')))
+        app.notFound((c) => c.text('NF', 404))
+
+        const res = await app.request('/a/b/x')
+        expect(res.status).toBe(200)
+        expect(await res.text()).toBe('OK:a/b')
+      })
+    })
+
     describe('hierarchy', () => {
       const app = new Hono()
       app.get('/posts/:id/comments/:comment_id', (c) => {
