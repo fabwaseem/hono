@@ -248,4 +248,70 @@ describe('RegExpRouter', () => {
       }
     })
   })
+
+  describe('Greedy parameter that is both a route end and a parent', () => {
+    // https://github.com/honojs/hono/issues/5701
+    it('Should match the longer route regardless of registration order', () => {
+      for (const paths of [
+        ['/:r{.+}', '/:p{.+}/x'],
+        ['/:p{.+}/x', '/:r{.+}'],
+      ]) {
+        const router = new RegExpRouter<string>()
+        for (const path of paths) {
+          router.add('GET', path, path === '/:r{.+}' ? 'short' : 'long')
+        }
+
+        const [res, stash] = router.match('GET', '/a/b/x')
+        expect(res).toEqual([['long', { p: 1 }]])
+        expect((stash as ParamStash)[1]).toBe('a/b')
+
+        const [shortRes] = router.match('GET', '/a/b')
+        expect(shortRes).toEqual([['short', { r: 1 }]])
+      }
+    })
+
+    it('Should match the longer route for a deeper continuation', () => {
+      const router = new RegExpRouter<string>()
+      router.add('GET', '/:r{.+}', 'short')
+      router.add('GET', '/:p{.+}/x/y', 'long')
+
+      expect(router.match('GET', '/a/b/x/y')[0]).toEqual([['long', { p: 1 }]])
+      expect(router.match('GET', '/a/b/x')[0]).toEqual([['short', { r: 1 }]])
+      expect(router.match('GET', '/a/b')[0]).toEqual([['short', { r: 1 }]])
+    })
+
+    it('Should match the longer route when the pattern only crosses a slash for some values', () => {
+      const router = new RegExpRouter<string>()
+      router.add('GET', '/:f{.+\.png}', 'short')
+      router.add('GET', '/:g{.+\.png}/x', 'long')
+
+      const [res, stash] = router.match('GET', '/a/b.png/x')
+      expect(res).toEqual([['long', { g: 1 }]])
+      expect((stash as ParamStash)[1]).toBe('a/b.png')
+
+      const [shortRes] = router.match('GET', '/a/b.png')
+      expect(shortRes).toEqual([['short', { f: 1 }]])
+    })
+
+    it('Should still match a label prefix route and its continuation', () => {
+      const router = new RegExpRouter<string>()
+      router.add('GET', '/hello/:name', 'name')
+      router.add('GET', '/hello/:name/posts/:postId', 'post')
+
+      expect(router.match('GET', '/hello/abc')[0]).toEqual([['name', { name: 1 }]])
+      expect(router.match('GET', '/hello/abc/posts/1')[0]).toEqual([
+        ['post', { name: 1, postId: 3 }],
+      ])
+    })
+
+    it('Should keep the terminal route ahead of a wildcard continuation', () => {
+      const router = new RegExpRouter<string>()
+      router.add('GET', '/a/:id', 'label')
+      router.add('GET', '/a/:id/*', 'wild')
+
+      const [res] = router.match('GET', '/a/123')
+      expect(res.map(([handler]) => handler)).toEqual(['label', 'wild'])
+      expect(router.match('GET', '/a/123/x')[0].map(([handler]) => handler)).toEqual(['wild'])
+    })
+  })
 })

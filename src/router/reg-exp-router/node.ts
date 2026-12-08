@@ -13,6 +13,19 @@ export interface Context {
 
 const regExpMetaChars = new Set('.\\+*[^]$()')
 
+// Make a parameter pattern lazy so that a longer route sharing the same
+// parameter node can win: a greedy pattern would eat the continuation
+// (e.g. `/x` in `/:p{.+}/x`) and the shorter route's end marker would always
+// match first. Only a trailing greedy quantifier is relaxed; a pattern
+// without one (a fixed literal or an alternation) already tries its
+// shortest match first.
+function makeLazy(pattern: string): string {
+  if (/(?<!\\)[+*]$/.test(pattern) || /(?<!\\)\{\d+(,\d*)?\}$/.test(pattern)) {
+    return `${pattern}?`
+  }
+  return pattern
+}
+
 /**
  * Sort order:
  * 1. literal
@@ -140,6 +153,17 @@ export class Node {
     node.#index = index
   }
 
+  // Whether this node is the end of one route and the parent of another:
+  // its parameter must then be matched lazily, or a greedy pattern would
+  // swallow the continuation and the shorter route would always win.
+  #isRouteEndWithChildren(): boolean {
+    return (
+      typeof this.#index === 'number' &&
+      this.#index !== -1 &&
+      Object.keys(this.#children).length !== 0
+    )
+  }
+
   buildRegExpStr(): string {
     const childKeys = Object.keys(this.#children).sort(compareKey)
 
@@ -151,7 +175,7 @@ export class Node {
         return childStr === ''
           ? ''
           : (typeof c.#varIndex === 'number'
-              ? `(${k})@${c.#varIndex}`
+              ? `(${c.#isRouteEndWithChildren() ? makeLazy(k) : k})@${c.#varIndex}`
               : regExpMetaChars.has(k)
                 ? `\\${k}`
                 : k) + childStr
